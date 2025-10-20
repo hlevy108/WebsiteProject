@@ -58,6 +58,7 @@
         .btn:hover { transform: translateY(-2px); }
         .btn.secondary { background: #ff6b6b; color: #fff; }
         .btn.ghost { background: rgba(255,255,255,0.15); color: #fff; }
+        .btn.selected { outline: 2px solid rgba(255,255,255,0.85); box-shadow: 0 0 0 2px rgba(0,0,0,0.2) inset; }
 
         .overlay {
             position: absolute; inset: 0; display: grid; place-items: center;
@@ -110,6 +111,12 @@
             <div class="card">
                 <div class="title">Pong</div>
                 <div class="subtitle">Arrow/W-S keys to move. Space to pause/resume. Touch to move on mobile.</div>
+                <div class="subtitle" style="margin-top: 6px;">Points to win:</div>
+                <div class="row" style="margin-bottom: 12px;">
+                    <button class="btn ghost" id="btnPts5">5</button>
+                    <button class="btn ghost" id="btnPts10">10</button>
+                    <button class="btn ghost" id="btnPts15">15</button>
+                </div>
                 <div class="row">
                     <button class="btn" id="btnPlay">Play</button>
                     <button class="btn ghost" id="btnToggleMode">Toggle 1P/2P</button>
@@ -141,7 +148,7 @@
         const WIDTH = canvas.width;
         const HEIGHT = canvas.height;
         const PADDLE_W = 12, PADDLE_H = 90, BALL_R = 8;
-        const MAX_SCORE = 7;
+        let maxScore = 5;
 
         let running = false;
         let paused = false;
@@ -149,6 +156,9 @@
         let rafId = null;
 
         const keys = { w: false, s: false, ArrowUp: false, ArrowDown: false };
+        const btnPts5 = document.getElementById('btnPts5');
+        const btnPts10 = document.getElementById('btnPts10');
+        const btnPts15 = document.getElementById('btnPts15');
 
         const state = {
             p1: { x: 30, y: HEIGHT/2 - PADDLE_H/2, vy: 0, score: 0 },
@@ -255,7 +265,7 @@
             last = ts;
             if (!paused) update(dt);
             render();
-            if (state.p1.score >= MAX_SCORE || state.p2.score >= MAX_SCORE) {
+            if (state.p1.score >= maxScore || state.p2.score >= maxScore) {
                 paused = true; running = false; overlay.classList.add('show');
                 overlay.querySelector('.title').textContent = (state.p1.score > state.p2.score ? 'Player 1 Wins!' : 'Player 2 Wins!');
                 overlay.querySelector('.subtitle').textContent = 'Press Play to restart.';
@@ -290,6 +300,18 @@
                 : 'W/S for P1 and ArrowUp/Down for P2.';
         }
 
+        // Points to win selector
+        function selectPoints(points) {
+            maxScore = points;
+            [btnPts5, btnPts10, btnPts15].forEach(b => b && b.classList.remove('selected'));
+            if (points === 5 && btnPts5) btnPts5.classList.add('selected');
+            if (points === 10 && btnPts10) btnPts10.classList.add('selected');
+            if (points === 15 && btnPts15) btnPts15.classList.add('selected');
+        }
+        if (btnPts5) btnPts5.addEventListener('click', () => selectPoints(5));
+        if (btnPts10) btnPts10.addEventListener('click', () => selectPoints(10));
+        if (btnPts15) btnPts15.addEventListener('click', () => selectPoints(15));
+
         // Events
         window.addEventListener('keydown', (e) => {
             if (['w','s','ArrowUp','ArrowDown',' '].includes(e.key)) e.preventDefault();
@@ -317,6 +339,7 @@
         canvas.addEventListener('touchmove', handleTouch, { passive: false });
 
         // Initialize
+        selectPoints(5);
         resetAll();
         render();
     })();
