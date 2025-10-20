@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pong - Cardistry Central Arcade</title>
+    <style>
+        /* Reset */
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        html, body { height: 100%; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Oxygen,
+                Ubuntu, Cantarell, Fira Sans, Droid Sans, Helvetica Neue, sans-serif;
+            background: radial-gradient(1200px 600px at 50% 0%, #222 0%, #111 60%, #000 100%);
+            color: #fff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+        }
+
+        .game-wrapper {
+            width: min(95vw, 900px);
+            aspect-ratio: 16 / 9;
+            position: relative;
+            border-radius: 18px;
+            box-shadow: 0 25px 80px rgba(0, 0, 0, 0.6);
+            background: linear-gradient(135deg, #0f2027 0%, #203a43 50%, #2c5364 100%);
+            overflow: hidden;
+        }
+
+        canvas { width: 100%; height: 100%; display: block; }
+
+        .hud {
+            position: absolute;
+            top: 0; left: 0; right: 0;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 10px 14px;
+            pointer-events: none;
+        }
+
+        .score { font-weight: 800; letter-spacing: 1px; opacity: 0.9; }
+        .score span { font-size: 28px; }
+
+        .controls {
+            position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%);
+            display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: center;
+        }
+        .btn {
+            pointer-events: auto;
+            border: 0; border-radius: 999px;
+            padding: 10px 14px; background: #4ecdc4; color: #00171f; font-weight: 700;
+            box-shadow: 0 8px 20px rgba(0,0,0,0.25);
+            cursor: pointer; transition: transform 0.15s ease, background 0.2s ease;
+        }
+        .btn:hover { transform: translateY(-2px); }
+        .btn.secondary { background: #ff6b6b; color: #fff; }
+        .btn.ghost { background: rgba(255,255,255,0.15); color: #fff; }
+
+        .overlay {
+            position: absolute; inset: 0; display: grid; place-items: center;
+            backdrop-filter: blur(4px);
+            background: rgba(0,0,0,0.25);
+            opacity: 0; pointer-events: none; transition: opacity 0.25s ease;
+        }
+        .overlay.show { opacity: 1; pointer-events: auto; }
+        .card {
+            background: rgba(255,255,255,0.06);
+            border: 1px solid rgba(255,255,255,0.15);
+            box-shadow: 0 10px 30px rgba(0,0,0,0.35);
+            border-radius: 16px; padding: 22px; width: min(90%, 520px);
+            text-align: center;
+        }
+        .title { font-size: 28px; font-weight: 900; letter-spacing: 0.5px; margin-bottom: 6px; }
+        .subtitle { opacity: 0.8; margin-bottom: 18px; }
+        .row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+
+        /* Mobile touch pad */
+        .touch-pad { position: absolute; inset: 0; display: none; }
+        .touch-zone { position: absolute; bottom: 0; top: 55%; width: 50%; opacity: 0.05; }
+        .touch-zone.left { left: 0; background: #fff; }
+        .touch-zone.right { right: 0; background: #fff; }
+
+        @media (max-width: 700px) {
+            .touch-pad { display: block; }
+            .subtitle { font-size: 14px; }
+            .btn { padding: 9px 12px; }
+        }
+    </style>
+</head>
+<body>
+    <div class="game-wrapper" id="game">
+        <canvas id="canvas" width="900" height="506"></canvas>
+
+        <div class="hud">
+            <div class="score">P1 <span id="p1">0</span></div>
+            <div class="score">P2 <span id="p2">0</span></div>
+        </div>
+
+        <div class="controls">
+            <button class="btn" id="btnStart">Start</button>
+            <button class="btn ghost" id="btnPause">Pause</button>
+            <button class="btn secondary" id="btnReset">Reset</button>
+            <button class="btn ghost" id="btnMode">Mode: 1P (AI)</button>
+        </div>
+
+        <div class="overlay show" id="overlay">
+            <div class="card">
+                <div class="title">Pong</div>
+                <div class="subtitle">Arrow/W-S keys to move. Space to pause/resume. Touch to move on mobile.</div>
+                <div class="row">
+                    <button class="btn" id="btnPlay">Play</button>
+                    <button class="btn ghost" id="btnToggleMode">Toggle 1P/2P</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="touch-pad" id="touchPad">
+            <div class="touch-zone left" data-side="left"></div>
+            <div class="touch-zone right" data-side="right"></div>
+        </div>
+    </div>
+
+    <script>
+    (function() {
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const p1El = document.getElementById('p1');
+        const p2El = document.getElementById('p2');
+        const overlay = document.getElementById('overlay');
+        const btnPlay = document.getElementById('btnPlay');
+        const btnStart = document.getElementById('btnStart');
+        const btnPause = document.getElementById('btnPause');
+        const btnReset = document.getElementById('btnReset');
+        const btnMode = document.getElementById('btnMode');
+        const btnToggleMode = document.getElementById('btnToggleMode');
+        const touchPad = document.getElementById('touchPad');
+
+        const WIDTH = canvas.width;
+        const HEIGHT = canvas.height;
+        const PADDLE_W = 12, PADDLE_H = 90, BALL_R = 8;
+        const MAX_SCORE = 7;
+
+        let running = false;
+        let paused = false;
+        let onePlayer = true;
+        let rafId = null;
+
+        const keys = { w: false, s: false, ArrowUp: false, ArrowDown: false };
+
+        const state = {
+            p1: { x: 30, y: HEIGHT/2 - PADDLE_H/2, vy: 0, score: 0 },
+            p2: { x: WIDTH-30-PADDLE_W, y: HEIGHT/2 - PADDLE_H/2, vy: 0, score: 0 },
+            ball: { x: WIDTH/2, y: HEIGHT/2, vx: 3, vy: 1.5 },
+        };
+
+        function rndDir() { return Math.random() > 0.5 ? 1 : -1; }
+        function resetBall(dirX = rndDir()) {
+            state.ball.x = WIDTH/2;
+            state.ball.y = HEIGHT/2;
+            const speed = 3;
+            state.ball.vx = speed * dirX;
+            state.ball.vy = (Math.random() * 3 - 1.5);
+        }
+
+        function drawCourt() {
+            ctx.clearRect(0,0,WIDTH,HEIGHT);
+            ctx.fillStyle = 'rgba(255,255,255,0.08)';
+            for (let y=10; y<HEIGHT; y+=22) {
+                ctx.fillRect(WIDTH/2 - 2, y, 4, 12);
+            }
+        }
+
+        function drawPaddle(p) {
+            ctx.fillStyle = '#e8f1f2';
+            ctx.fillRect(p.x, p.y, PADDLE_W, PADDLE_H);
+        }
+
+        function drawBall() {
+            const g = ctx.createRadialGradient(state.ball.x, state.ball.y, 1, state.ball.x, state.ball.y, BALL_R*2);
+            g.addColorStop(0, '#fff');
+            g.addColorStop(1, 'rgba(255,255,255,0.2)');
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.arc(state.ball.x, state.ball.y, BALL_R, 0, Math.PI*2);
+            ctx.fill();
+        }
+
+        function update(dt) {
+            // Player controls
+            const speed = 420 * dt;
+            state.p1.y += (keys.w ? -speed : 0) + (keys.s ? speed : 0);
+            if (!onePlayer) {
+                state.p2.y += (keys.ArrowUp ? -speed : 0) + (keys.ArrowDown ? speed : 0);
+            } else {
+                // Simple AI: follow ball with easing
+                const target = state.ball.y - PADDLE_H/2;
+                state.p2.y += Math.max(Math.min((target - state.p2.y) * 5 * dt, 300*dt), -300*dt);
+            }
+
+            // Constrain paddles
+            state.p1.y = Math.max(0, Math.min(HEIGHT - PADDLE_H, state.p1.y));
+            state.p2.y = Math.max(0, Math.min(HEIGHT - PADDLE_H, state.p2.y));
+
+            // Ball physics
+            state.ball.x += state.ball.vx * dt * 60;
+            state.ball.y += state.ball.vy * dt * 60;
+
+            // Wall collisions
+            if (state.ball.y < BALL_R && state.ball.vy < 0) { state.ball.vy *= -1; state.ball.y = BALL_R; }
+            if (state.ball.y > HEIGHT - BALL_R && state.ball.vy > 0) { state.ball.vy *= -1; state.ball.y = HEIGHT - BALL_R; }
+
+            // Paddle collisions
+            function collide(p, dir) {
+                const withinY = state.ball.y > p.y - BALL_R && state.ball.y < p.y + PADDLE_H + BALL_R;
+                if (!withinY) return false;
+                if (dir < 0 && state.ball.x - BALL_R < p.x + PADDLE_W && state.ball.vx < 0) {
+                    state.ball.x = p.x + PADDLE_W + BALL_R;
+                } else if (dir > 0 && state.ball.x + BALL_R > p.x && state.ball.vx > 0) {
+                    state.ball.x = p.x - BALL_R;
+                } else {
+                    return false;
+                }
+                // Bounce and add angle based on hit position
+                const rel = (state.ball.y - (p.y + PADDLE_H/2)) / (PADDLE_H/2);
+                const speed = Math.min(7, Math.hypot(state.ball.vx, state.ball.vy) * 1.03);
+                state.ball.vx = -Math.sign(dir) * Math.max(3, speed) * (0.9 + Math.random()*0.2);
+                state.ball.vy = rel * 4;
+                return true;
+            }
+            collide(state.p1, -1);
+            collide(state.p2, +1);
+
+            // Score
+            if (state.ball.x < -BALL_R) { // P2 scores
+                state.p2.score++; p2El.textContent = state.p2.score; resetBall(+1);
+            } else if (state.ball.x > WIDTH + BALL_R) { // P1 scores
+                state.p1.score++; p1El.textContent = state.p1.score; resetBall(-1);
+            }
+        }
+
+        function render() {
+            drawCourt();
+            drawPaddle(state.p1);
+            drawPaddle(state.p2);
+            drawBall();
+        }
+
+        let last = 0;
+        function loop(ts) {
+            if (!running) return;
+            const dt = Math.min(1, (ts - last) / 1000);
+            last = ts;
+            if (!paused) update(dt);
+            render();
+            if (state.p1.score >= MAX_SCORE || state.p2.score >= MAX_SCORE) {
+                paused = true; running = false; overlay.classList.add('show');
+                overlay.querySelector('.title').textContent = (state.p1.score > state.p2.score ? 'Player 1 Wins!' : 'Player 2 Wins!');
+                overlay.querySelector('.subtitle').textContent = 'Press Play to restart.';
+                return;
+            }
+            rafId = requestAnimationFrame(loop);
+        }
+
+        function start() {
+            overlay.classList.remove('show');
+            running = true; paused = false; last = performance.now();
+            cancelAnimationFrame(rafId);
+            rafId = requestAnimationFrame(loop);
+        }
+
+        function pauseToggle() {
+            paused = !paused;
+        }
+
+        function resetAll() {
+            state.p1.score = 0; state.p2.score = 0; p1El.textContent = 0; p2El.textContent = 0;
+            state.p1.y = HEIGHT/2 - PADDLE_H/2;
+            state.p2.y = HEIGHT/2 - PADDLE_H/2;
+            resetBall(rndDir());
+        }
+
+        function toggleMode() {
+            onePlayer = !onePlayer;
+            btnMode.textContent = `Mode: ${onePlayer ? '1P (AI)' : '2P'}`;
+            overlay.querySelector('.subtitle').textContent = onePlayer
+                ? 'Arrow for P2 is AI controlled. W/S for P1.'
+                : 'W/S for P1 and ArrowUp/Down for P2.';
+        }
+
+        // Events
+        window.addEventListener('keydown', (e) => {
+            if (['w','s','ArrowUp','ArrowDown',' '].includes(e.key)) e.preventDefault();
+            if (e.key in keys) keys[e.key] = true;
+            if (e.key === ' ') pauseToggle();
+        });
+        window.addEventListener('keyup', (e) => { if (e.key in keys) keys[e.key] = false; });
+        btnPlay.addEventListener('click', () => { resetAll(); start(); });
+        btnStart.addEventListener('click', () => { if (!running) { resetAll(); start(); } });
+        btnPause.addEventListener('click', pauseToggle);
+        btnReset.addEventListener('click', () => { resetAll(); if (!running) start(); });
+        btnMode.addEventListener('click', toggleMode);
+        btnToggleMode.addEventListener('click', toggleMode);
+
+        // Touch controls
+        function handleTouch(e) {
+            for (const touch of e.touches) {
+                const rect = canvas.getBoundingClientRect();
+                const y = (touch.clientY - rect.top) / rect.height * HEIGHT;
+                if (touch.clientX < rect.left + rect.width/2) state.p1.y = Math.max(0, Math.min(HEIGHT-PADDLE_H, y - PADDLE_H/2));
+                else state.p2.y = Math.max(0, Math.min(HEIGHT-PADDLE_H, y - PADDLE_H/2));
+            }
+        }
+        canvas.addEventListener('touchstart', handleTouch, { passive: false });
+        canvas.addEventListener('touchmove', handleTouch, { passive: false });
+
+        // Initialize
+        resetAll();
+        render();
+    })();
+    </script>
+</body>
+</html>
+
+
